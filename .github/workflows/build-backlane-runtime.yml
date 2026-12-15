@@ -1,0 +1,78 @@
+name: Build Backlane Runtime (Windows x64)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-backlane-runtime:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout Backlane
+        uses: actions/checkout@v4
+        with:
+          repository: HATSUME-MIKU/Backlane
+          submodules: false
+      - name: Checkout fixed ABCFramework
+        uses: actions/checkout@v4
+        with:
+          repository: DetourWorks/ABCFramework
+          ref: e25f0706fb8ba98868d16939e07814fe0e770e9a
+          path: third_party/ABCFramework
+      - name: Set up MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Sync generated Brand SDK and core API headers
+        shell: pwsh
+        run: |
+          # Backlane's checked-in include/backlane/{core_api.h,sdk} predate the pinned
+          # ABCFramework templates, so regenerate them before configuring.
+          $template = Get-Content -Raw "$env:GITHUB_WORKSPACE/third_party/ABCFramework/core/base/core_api.h.in"
+          $generated = $template.Replace('@ABC_BRAND_UPPER@', 'BACKLANE').Replace('@ABC_BRAND_PASCAL@', 'Backlane').Replace('@ABC_BRAND_LOWER@', 'backlane')
+          Set-Content -NoNewline -Path "$env:GITHUB_WORKSPACE/include/backlane/core_api.h" -Value $generated
+          cmake -DPRODUCT_ROOT="$env:GITHUB_WORKSPACE" `
+            -DSDK_RENDER_DIR="$env:GITHUB_WORKSPACE/.build/windows-vs2022/sdk-render" `
+            -DMODE=SYNC `
+            -P "$env:GITHUB_WORKSPACE/third_party/ABCFramework/cmake/SyncBrandSdk.cmake"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure Backlane Runtime
+        shell: pwsh
+        run: |
+          cmake -S . -B .build/windows-vs2022 `
+            -G "Ninja Multi-Config" `
+            -DCMAKE_CONFIGURATION_TYPES=RelWithDebInfo `
+            -DCMAKE_DEFAULT_BUILD_TYPE=RelWithDebInfo `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DBACKLANE_ENABLE_MSVC_MP=OFF `
+            -DBACKLANE_ENABLE_PLUGIN_PCH=OFF `
+            -DBACKLANE_BUILD_TEST_FIXTURES=OFF `
+            -DBACKLANE_BUILD_TEST_PLUGINS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Backlane Runtime
+        shell: pwsh
+        run: |
+          cmake --build .build/windows-vs2022 --config RelWithDebInfo --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage GameRuntime
+        shell: pwsh
+        run: |
+          cmake --install .build/windows-vs2022 --config RelWithDebInfo --prefix .build/ci-artifacts/runtime --component GameRuntime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Backlane Runtime Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backlane-runtime-windows-x64
+          path: .build/ci-artifacts/runtime
+          if-no-files-found: error
+      - name: Stage Tools
+        shell: pwsh
+        run: |
+          cmake --install .build/windows-vs2022 --config RelWithDebInfo --prefix .build/ci-artifacts/tools --component Tools
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Backlane Tools Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backlane-tools-windows-x64
+          path: .build/ci-artifacts/tools
+          if-no-files-found: error
