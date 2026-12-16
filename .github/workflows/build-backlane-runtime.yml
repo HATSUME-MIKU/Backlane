@@ -15,8 +15,8 @@ jobs:
       - name: Checkout fixed ABCFramework
         uses: actions/checkout@v4
         with:
-          repository: DetourWorks/ABCFramework
-          ref: e25f0706fb8ba98868d16939e07814fe0e770e9a
+          repository: HATSUME-MIKU/ABCFramework
+          ref: a14499abda817f5dced7d66c1c00a4f5cf742cf7
           path: third_party/ABCFramework
       - name: Set up MSVC x64 toolchain
         uses: ilammy/msvc-dev-cmd@v1
